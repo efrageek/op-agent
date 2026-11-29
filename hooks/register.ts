@@ -3,6 +3,8 @@ import type { Register } from 'claude-code'
 // The tokens and the prod ticket (~/.config/op-agent, ~/.cache/op-agent): no tool call Claude makes may name them.
 const TOKENS = /\.(config|cache)\/op-agent\b|OP_SERVICE_ACCOUNT_TOKEN|OP_RUN_NO_MASKING/
 const WRITERS = new Set(['Write', 'Edit', 'NotebookEdit'])
+// Message-only tools: their text goes to a model, never to a shell or the disk; the reader's own calls still pass this guard.
+const TALKERS = new Set(['SubagentHandback', 'Agent', 'mcp__ccd_session__start_session'])
 const PROD = /op-agent\b.*--prod/s
 const REF = /op:\/\/[^\s'"`]+/g
 const ENV_FILE = /--env-file[= ]['"]?([^\s'"]+)/g
@@ -15,6 +17,7 @@ const SSH_ITEM = /op-agent\s+--prod\s+ssh(?:-window)?\s+(?:--key\s+)?('[^']+'|"[
 
 export const register: Register = on => {
   on('tool.call', ($, e, next) => {
+    if (TALKERS.has(e.tool)) return next(e)
     // Writers only by path, so docs that mention op-agent stay editable.
     const raw = WRITERS.has(e.tool) && 'file_path' in e ? String(e.file_path) : JSON.stringify(e)
     const probe = raw.replace(/\/(\.?\/)+/g, '/') // `a//b` and `a/./b` name the same path
