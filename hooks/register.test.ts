@@ -108,3 +108,14 @@ test('the tokens are off limits', async ($, on) => {
   }
   expect(ran).toEqual([])
 })
+
+test('message-only tools may name the token paths; the shell still may not', async ($, on) => {
+  const { ran } = engine($, on)
+  let briefs = 0
+  on('tool.call', { tool: 'Agent' }, () => (briefs++, { result: {} as never }))
+  await $.tool.call({ tool: 'Agent', description: 'x', prompt: 'never read ~/.config/op-agent' } as never)
+  expect(briefs).toBe(1)
+  const r = await $.tool.call({ tool: 'Bash', command: 'cat ~/.config/op-agent/prod.token' })
+  expect(r.deny ?? (r.isError && 'error')).toBeTruthy()
+  expect(ran).toEqual([])
+})

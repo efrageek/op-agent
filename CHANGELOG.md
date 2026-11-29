@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2026-11-29
+
+- The token guard no longer scans message-only tools (subagent briefs and hand-backs, new sessions). Their text reaches a model, not a shell or the disk, and the reader's own calls are still checked.
+
 ## 0.2.0 - 2026-11-10
 
 First public release.
