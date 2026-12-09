@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 - 2026-12-09
 
 - For `ssh` and `ssh-window`, try reading keys in OpenSSH format first; if that read fails, read as stored. SSH Key item fields (including keys generated in 1Password) use OpenSSH format; other fields (for example a custom `private key` field) use the stored format.
 
