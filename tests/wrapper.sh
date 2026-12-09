@@ -6,10 +6,13 @@ HOME=$(mktemp -d) || exit 1
 export HOME
 trap 'rm -rf "$HOME"' EXIT
 B="$HOME/op-agent"
+# Stub agent tools too: no keys are loaded and no agent processes are started.
 sed -e 's|^home=$(/usr/bin/getent .*|home="'"$HOME"'"|' \
+    -e 's|/usr/bin/ssh-agent |/usr/bin/true |g' \
+    -e 's|/usr/bin/ssh-add |/usr/bin/false |g' \
     -e 's|/usr/bin/op |"'"$root"'/tests/op-stub.sh" |g' "$root/bin/op-agent" > "$B" || exit 1
-if grep -qE 'getent|/usr/bin/op([^a-z-]|$)' "$B"; then
-  echo "wrapper test: unsafe copy still contains getent or /usr/bin/op " >&2
+if grep -qE 'getent|/usr/bin/op([^a-z-]|$)|/usr/bin/ssh-(agent|add)' "$B"; then
+  echo "wrapper test: unsafe copy still contains getent, /usr/bin/op or an ssh agent tool " >&2
   exit 1
 fi
 ! grep -qE 'OP_AGENT_(HOME|DIR)' "$root/bin/op-agent" || { echo "wrapper test: home/token overrides remain" >&2; exit 1; }
@@ -65,6 +68,20 @@ check "ls does not hang" "$([[ $rc -ne 124 ]] && echo ok)" ok
 check "ls reports dev failure" "$([[ $out == *"op-agent: dev listing failed"* ]] && echo ok)" ok
 check "ls reports prod failure" "$([[ $out == *"op-agent: prod listing failed"* ]] && echo ok)" ok
 echo stub-ok | tee "$HOME/.config/op-agent/dev.token" > "$HOME/.config/op-agent/prod.token"
+"$B" ssh --key 'example-key (test)' example-host 2>/dev/null
+check "ssh exits 4 when the key does not load" $? 4
+check "ssh tries OpenSSH then stored format" "$(cat "$HOME/op-read.log")" $'op://claude-dev/example-key (test)/private key?ssh-format=openssh\nop://claude-dev/example-key (test)/private key'
+: > "$HOME/op-read.log"
+date +%s > "$ticket"
+"$B" --prod ssh-window example-host 08 2>/dev/null
+check "ssh-window exits 4 when the key does not load" $? 4
+check "ssh-window tries OpenSSH then stored format" "$(cat "$HOME/op-read.log")" $'op://claude-prod/example-host/private key?ssh-format=openssh\nop://claude-prod/example-host/private key'
+for mode in ssh ssh-window; do
+  : > "$HOME/op-read.log"
+  "$B" "$mode" --key example-openssh example-host 2>/dev/null
+  check "$mode exits 4 when ssh-add fails after a successful read" $? 4
+  check "$mode skips fallback after a successful OpenSSH read" "$(cat "$HOME/op-read.log")" 'op://claude-dev/example-openssh/private key?ssh-format=openssh'
+done
 want=$(printf 'op://claude-%s/Example Item/credential\top-agent %srun\tExample Item\n' dev '' prod '--prod ')
 check "ls lists names only" "$("$B" ls 2>&1)" "$want"
 echo 'def select(f): .label = .value;' > "$HOME/.jq"   # a caller's ~/.jq must not reach the wrapper's jq

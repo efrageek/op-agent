@@ -128,7 +128,7 @@ op-agent --prod ssh example-host 'echo ok'
 
 - **Llave.** El ítem que se llama igual que el alias del host; con `--key <ítem>` eliges otro. Los títulos de ítem pueden usar letras, dígitos, espacios y `._()-`; para otros títulos usa el ID del ítem que muestra `op-agent ls`.
 - **Host.** Un alias de ssh_config o un nombre de host simple (sin `usuario@` ni opciones antes). IP, usuario y demás opciones siguen saliendo del alias.
-- **Qué hace.** Carga el campo `private key` del ítem en un `ssh-agent` temporal (la llave pasa por una tubería, nunca por el entorno de un proceso) con `ssh-add -t 3600`, y obliga a ssh a usar ese agente aunque el alias de `~/.ssh/config` apunte al agente de 1Password. Si no, la app de escritorio pediría aprobación en la pantalla.
+- **Qué hace.** Lee el campo `private key` del ítem primero en formato OpenSSH (para que funcionen los ítems SSH Key, incluidas las llaves generadas en 1Password) y, si esa lectura falla (por ejemplo un campo personalizado `private key`, o cualquier otro error de lectura), tal como está almacenada, y lo carga en un `ssh-agent` temporal (la llave pasa por una tubería, nunca por el entorno de un proceso) con `ssh-add -t 3600`, y obliga a ssh a usar ese agente aunque el alias de `~/.ssh/config` apunte al agente de 1Password. Si no, la app de escritorio pediría aprobación en la pantalla.
 - **Salida.** La salida remota no se oculta: lo que el servidor imprima llega tal cual a la conversación.
 
 ### ssh-window
@@ -141,7 +141,7 @@ ssh example-host uptime                       # ssh normal, sin aviso en tu pant
 op-agent ssh-window --close                   # cierra todas las ventanas ahora
 ```
 
-Carga la llave del host en un `ssh-agent` propio (`~/.ssh/op-agent-<host>.sock`) con `ssh-add -t`, así que la llave se borra al terminar el tiempo. El proceso del agente sigue residente pero vacío. Para que funcione, pon un bloque por host al principio de `~/.ssh/config` (OpenSSH 9.6 o superior):
+Lee la llave del host primero en formato OpenSSH (para que funcionen los ítems SSH Key, incluidas las llaves generadas en 1Password) y, si esa lectura falla (por ejemplo un campo personalizado `private key`, o cualquier otro error de lectura), tal como está almacenada, y la carga en un `ssh-agent` propio (`~/.ssh/op-agent-<host>.sock`) con `ssh-add -t`, así que la llave se borra al terminar el tiempo. El proceso del agente sigue residente pero vacío. Para que funcione, pon un bloque por host al principio de `~/.ssh/config` (OpenSSH 9.6 o superior):
 
 ```
 Match host example-host exec "SSH_AUTH_SOCK=%d/.ssh/op-agent-example-host.sock /usr/bin/ssh-add -l >/dev/null 2>&1"

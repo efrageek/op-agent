@@ -1,10 +1,11 @@
 #!/bin/bash -p
 # op-agent: `op run` with a 1Password Service Account token, for Claude sessions.
 # Usage: op-agent [--prod] run [op run flags] -- <command>
-#        op-agent [--prod] ssh [--key <item>] <host> [command]   ssh with the "private key" of the item named like <host>, or <item>
+#        op-agent [--prod] ssh [--key <item>] <host> [command]   ssh with the "private key" from the item named like <host>, or <item>
 #        op-agent --prod ssh-window [--key <item>] <host> [minutes]   plain `ssh <host>` works for up to 120 min
 #        op-agent ssh-window --close    end every window now
 #        op-agent ls    what Claude can use, as ready op:// references (names only)
+# SSH reads try OpenSSH format first (SSH Key items, including keys generated in 1Password); if that read fails for any reason, read as stored (e.g. a custom "private key" field).
 # -p ignores BASH_ENV/ENV and inherited functions; PATH is pinned and every tool is called by absolute path.
 set +x
 orig_path=$PATH   # only handed back to the command `run` executes, never used by the wrapper itself
@@ -104,7 +105,8 @@ if [[ -n ${window:-} ]]; then
   SSH_AUTH_SOCK=$sock /usr/bin/ssh-add -l >/dev/null 2>&1 || rc=$?
   # -t is only the default for keys added without -t (ours always pass one); it does not stop the agent.
   if (( rc == 2 )); then /usr/bin/rm -f "$sock"; /usr/bin/ssh-agent -a "$sock" -t 7200 >/dev/null; fi
-  OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key" |
+  { OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key?ssh-format=openssh" 2>/dev/null ||
+      OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key"; } |
     SSH_AUTH_SOCK=$sock /usr/bin/ssh-add -q -t "$((10#$minutes * 60))" - || exit 4
   echo "op-agent: ssh $host works for $minutes min (close early: op-agent ssh-window --close)"
   exit 0
@@ -115,7 +117,8 @@ if [[ -n ${item:-} ]]; then
   agent_env=$(/usr/bin/ssh-agent -s) || exit 4
   eval "$agent_env" >/dev/null
   trap '/usr/bin/ssh-agent -k >/dev/null' EXIT
-  OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key" |
+  { OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key?ssh-format=openssh" 2>/dev/null ||
+      OP_SERVICE_ACCOUNT_TOKEN="$(<"$token_file")" /usr/bin/op read "op://claude-$profile/$item/private key"; } |
     /usr/bin/ssh-add -q -t 3600 - || exit 4
   # -o on the command line beats ~/.ssh/config, so a host alias pointing at the 1Password agent
   # (which prompts on the desktop) uses the throwaway agent instead.
