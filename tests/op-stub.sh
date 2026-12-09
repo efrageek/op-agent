@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
-# No network: forward the command in op run; with the token `stub-ok`, list and get one fake item.
+# No network: forward op run; with `stub-ok`, list/get a fake item or log a read.
 subcommand=${1:-}
+if [[ ${OP_SERVICE_ACCOUNT_TOKEN:-} == stub-ok && $subcommand == read ]]; then
+  printf '%s\n' "${2:-}" >> "$HOME/op-read.log"
+  if [[ ${2:-} == 'op://claude-dev/example-openssh/private key?ssh-format=openssh' ]]; then
+    # ssh-add is stubbed with false, so it may close the pipe before this write.
+    trap '' PIPE
+    printf '%s\n' 'non-secret key placeholder' || :
+    exit 0
+  fi
+  exit 1
+fi
 if [[ ${OP_SERVICE_ACCOUNT_TOKEN:-} == stub-ok && $subcommand == item ]]; then
   case ${2:-} in
     list) echo '[{"id":"item1"}]'; exit 0 ;;

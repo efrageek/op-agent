@@ -128,7 +128,7 @@ op-agent --prod ssh example-host 'echo ok'
 
 - **Key.** The item named like the host alias; `--key <item>` picks another. Item titles may use letters, digits, spaces and `._()-`; for other titles use the item ID that `op-agent ls` shows.
 - **Host.** An ssh_config alias or plain host name (no `user@`, no options before it). IP, user and other options still come from the alias.
-- **What it does.** It loads the item's `private key` field into a temporary `ssh-agent` (the key goes through a pipe, never through a process environment) with `ssh-add -t 3600`, and forces ssh to use that agent even if the `~/.ssh/config` alias points at the 1Password agent. Otherwise the desktop app would ask for approval on screen.
+- **What it does.** It reads the item's `private key` field in OpenSSH format first (so SSH Key items, including keys generated in 1Password, load) and, if that read fails (for example a custom `private key` field, or any other read error), as stored, and loads it into a temporary `ssh-agent` (the key goes through a pipe, never through a process environment) with `ssh-add -t 3600`, and forces ssh to use that agent even if the `~/.ssh/config` alias points at the 1Password agent. Otherwise the desktop app would ask for approval on screen.
 - **Output.** Remote output is not masked: whatever the server prints reaches the conversation.
 
 ### ssh-window
@@ -141,7 +141,7 @@ ssh example-host uptime                       # plain ssh, no prompt on your scr
 op-agent ssh-window --close                   # end every window now
 ```
 
-It loads the host's key into a dedicated `ssh-agent` (`~/.ssh/op-agent-<host>.sock`) with `ssh-add -t`, so the key is dropped when the time ends. The agent process stays resident but empty. For this to work, put one block per host at the top of `~/.ssh/config` (OpenSSH 9.6 or newer):
+It reads the host's key in OpenSSH format first (so SSH Key items, including keys generated in 1Password, load) and, if that read fails (for example a custom `private key` field, or any other read error), as stored, and loads it into a dedicated `ssh-agent` (`~/.ssh/op-agent-<host>.sock`) with `ssh-add -t`, so the key is dropped when the time ends. The agent process stays resident but empty. For this to work, put one block per host at the top of `~/.ssh/config` (OpenSSH 9.6 or newer):
 
 ```
 Match host example-host exec "SSH_AUTH_SOCK=%d/.ssh/op-agent-example-host.sock /usr/bin/ssh-add -l >/dev/null 2>&1"
