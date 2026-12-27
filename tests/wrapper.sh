@@ -67,7 +67,41 @@ out=$(timeout 30 "$B" ls 2>&1 >/dev/null); rc=$?
 check "ls does not hang" "$([[ $rc -ne 124 ]] && echo ok)" ok
 check "ls reports dev failure" "$([[ $out == *"op-agent: dev listing failed"* ]] && echo ok)" ok
 check "ls reports prod failure" "$([[ $out == *"op-agent: prod listing failed"* ]] && echo ok)" ok
-echo stub-ok | tee "$HOME/.config/op-agent/dev.token" > "$HOME/.config/op-agent/prod.token"
+check "ls fails when all listings fail" "$rc" 1
+
+tokens="$HOME/.config/op-agent"
+out=$("$B" --profile 2>&1 >/dev/null)
+check "profile needs a name" "$? $out" '2 op-agent: --profile needs a name: lowercase letters and digits, with single hyphens between them (for prod, use --prod)'
+for name in '' -example example- example--prod ../outside example.. 'example key' PROD éxample; do
+  echo stub-ok > "$tokens/$name.token" || exit 1
+  LC_ALL=en_US.UTF-8 "$B" --profile "$name" run -- true 2>/dev/null   # a locale where [a-z] would match é
+  check "reject profile '$name'" $? 2
+done
+date +%s > "$ticket"; "$B" --profile prod run -- true 2>/dev/null
+check "profile prod is refused and leaves the ticket" "$? $([[ -e $ticket ]] && echo kept)" '2 kept'; rm -f "$ticket"
+echo > "$tokens/empty.token"; mkdir "$tokens/dir.token"; mkfifo "$tokens/pipe.token"; ln -s nowhere "$tokens/link.token"
+for name in empty dir pipe link; do
+  timeout 5 "$B" --profile "$name" run -- true 2>/dev/null; check "$name token is refused" $? 2
+done
+out=$(timeout 5 "$B" ls 2>&1 >/dev/null)
+for name in PROD 'example key' empty dir pipe link; do
+  check "ls reports skipped $name.token" "$([[ $out == *"op-agent: skipping $name.token"* ]] && echo ok)" ok
+done
+rm -rf "$tokens"; mkdir "$tokens"
+echo stub-ok > "$tokens/my_project.token"
+check "ls explains an invalid name" "$("$B" ls 2>&1; echo $?)" $'op-agent: skipping my_project.token (invalid name, unreadable or empty)\n1'
+rm "$tokens/my_project.token"; echo stub-ok | tee "$tokens/dev.token" > "$tokens/prod.token"
+"$B" --profile dev run -- true; check "profile dev runs without a ticket" $? 0
+"$B" --prod --profile dev run -- true 2>/dev/null; check "reject two profile options" $? 2
+out=$("$B" --profile example run -- true 2>&1 >/dev/null)
+check "missing profile token" "$? $out" "2 op-agent: missing or empty $tokens/example.token (see README)"
+echo stub-ok-example > "$tokens/example.token"
+"$B" --profile example run -- true; check "example runs without a ticket" $? 0
+cmp -s "$HOME/op-run.log" "$tokens/example.token"; check "run uses example token" $? 0
+"$B" --profile example run -- sh -c 'test -z "${OP_SERVICE_ACCOUNT_TOKEN+x}"'
+check "example child has no token" $? 0
+
+echo stub-ok | tee "$tokens/dev.token" "$tokens/example.token" > "$tokens/prod.token"
 "$B" ssh --key 'example-key (test)' example-host 2>/dev/null
 check "ssh exits 4 when the key does not load" $? 4
 check "ssh tries OpenSSH then stored format" "$(cat "$HOME/op-read.log")" $'op://claude-dev/example-key (test)/private key?ssh-format=openssh\nop://claude-dev/example-key (test)/private key'
@@ -81,9 +115,16 @@ for mode in ssh ssh-window; do
   "$B" "$mode" --key example-openssh example-host 2>/dev/null
   check "$mode exits 4 when ssh-add fails after a successful read" $? 4
   check "$mode skips fallback after a successful OpenSSH read" "$(cat "$HOME/op-read.log")" 'op://claude-dev/example-openssh/private key?ssh-format=openssh'
+  : > "$HOME/op-read.log"
+  "$B" --profile example "$mode" --key 'example-key (test)' example-host 2>/dev/null
+  check "$mode reads the example vault without a ticket" "$(cat "$HOME/op-read.log")" $'op://claude-example/example-key (test)/private key?ssh-format=openssh\nop://claude-example/example-key (test)/private key'
 done
-want=$(printf 'op://claude-%s/Example Item/credential\top-agent %srun\tExample Item\n' dev '' prod '--prod ')
+want=$(printf 'op://claude-%s/Example Item/credential\top-agent %srun\tExample Item\n' dev '' example '--profile example ' prod '--prod ')
+for name in dev example prod; do echo "stub-ok-$name" > "$tokens/$name.token"; done
 check "ls lists names only" "$("$B" ls 2>&1)" "$want"
+check "ls reads each vault with its own token" "$(cat "$HOME/op-list.log")" $'stub-ok-dev claude-dev\nstub-ok-example claude-example\nstub-ok-prod claude-prod'
 echo 'def select(f): .label = .value;' > "$HOME/.jq"   # a caller's ~/.jq must not reach the wrapper's jq
 check "ls ignores a hostile ~/.jq" "$("$B" ls 2>&1)" "$want"
+echo bogus > "$tokens/dev.token"; out=$("$B" ls 2>/dev/null)
+check "ls goes on when one vault fails" "$? $(grep -c '^op://' <<< "$out")" '0 2'
 exit $fail

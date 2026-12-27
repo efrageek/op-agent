@@ -9,7 +9,7 @@
 
 [Español](README.es.md)
 
-1Password Service Account secrets for Claude Code, without the desktop app, so it keeps working over Remote Control. Dev secrets run freely. Prod secrets ask you first, and the question reaches your phone over Remote Control.
+1Password Service Account secrets for Claude Code, without the desktop app, so it keeps working over Remote Control. Dev secrets run freely. Prod secrets ask you first, and the question reaches your phone over Remote Control. Another project can have its own vault, which runs freely like dev.
 
 [How it works](#how-it-works) · [Install](#install) · [Setup](#setup-once) · [Usage](#usage) · [Limits](#what-it-protects-and-what-it-doesnt)
 
@@ -18,7 +18,7 @@
 ```mermaid
 flowchart TD
   A[Claude Bash call] --> B[Plugin hook]
-  B -->|dev| F[op-agent run]
+  B -->|dev or an extra vault| F[op-agent run]
   B -->|prod| C{Ask you}
   C -->|reject| X[Denied]
   C -->|approve| D[Ticket in ~/.cache/op-agent]
@@ -28,7 +28,7 @@ flowchart TD
   G --> H[Your command]
 ```
 
-The hook voids any unused ticket when the command ends.
+The hook voids any unused ticket when the command ends. These are the two built-in vaults; you can [add more](#more-vaults).
 
 | | dev | prod |
 |---|---|---|
@@ -73,7 +73,7 @@ A Service Account cannot use your personal or shared vaults, so you create new v
 
 Run these commands yourself, in your own terminal. Inside Claude Desktop (NoNewPrivs) plain `op` cannot reach the desktop app: use a terminal outside it, or [`scripts/op-host`](scripts/op-host).
 
-1. Private vaults. The names are fixed: `claude-dev` and `claude-prod`.
+1. Private vaults. The names are fixed: `claude-dev` and `claude-prod` (for another project, see [More vaults](#more-vaults)).
 
    ```bash
    op vault create claude-dev --account <your-account>.1password.com --allow-admins-to-manage false
@@ -92,8 +92,27 @@ Run these commands yourself, in your own terminal. Inside Claude Desktop (NoNewP
 4. Tell Claude how to use it, in `~/.claude/CLAUDE.md`:
 
    ```markdown
-   - Secrets: `op-agent ls` to see what exists; then `VAR='op://...' op-agent run -- <cmd>` (dev) or `op-agent --prod run -- <cmd>` (prod; it asks me). Never read or print values.
+   - Secrets: `op-agent ls` to see what exists and which command reads it; then `VAR='op://...' op-agent run -- <cmd>` (dev), `op-agent --profile <name> run -- <cmd>` (an extra vault) or `op-agent --prod run -- <cmd>` (prod; it asks me). Never read or print values.
    ```
+
+### More vaults
+
+To keep another project separate, give it its own vault and its own Service Account. One name ties the three parts together: the vault `claude-<name>`, the file `<name>.token` and the option `--profile <name>`. The name takes lowercase letters (a-z) and digits, with single hyphens between them.
+
+```bash
+op vault create claude-example --account <your-account>.1password.com --allow-admins-to-manage false
+(umask 077; op service-account create claude-agent-example --account <your-account>.1password.com --vault claude-example:read_items --expires-in 90d --raw > ~/.config/op-agent/example.token)
+```
+
+There is nothing else to register: `op-agent ls` lists the new vault once it has an item, and `run`, `ssh` and `ssh-window` read it with `--profile`:
+
+```bash
+VAR='op://claude-example/Example API Key/credential' op-agent --profile example run -- npm test
+```
+
+- **It never asks.** Only prod has the approval, and only through `--prod`. Any other profile runs without asking, like dev.
+- **One command, one vault.** Each command uses one token, and that token only reads its own vault, so you cannot mix references from two.
+- **It can live in another 1Password account.** Use that account in both commands.
 
 ## Usage
 
@@ -103,7 +122,7 @@ List what is available, with no values and the reference ready to copy:
 op-agent ls
 ```
 
-`op-agent ls` also uses the prod token, but it only prints item and field names (values stay inside `jq`), so it does not ask.
+`op-agent ls` uses every token you have, prod included, but it only prints item and field names (values stay inside `jq`), so it does not ask.
 
 Use the reference directly in the command:
 
@@ -122,7 +141,7 @@ op-agent --prod run --env-file .env.prod -- ./deploy.sh
 ### ssh
 
 ```bash
-op-agent [--prod] ssh [--key <item>] <host> [command]
+op-agent [--prod | --profile <name>] ssh [--key <item>] <host> [command]
 op-agent --prod ssh example-host 'echo ok'
 ```
 
@@ -159,14 +178,14 @@ flowchart LR
 
 ### Outside Claude Code
 
-Cron, other agents and CI do not go through the hook, so nothing asks and no ticket exists. `--prod` fails closed there (exit 3); dev works. If such a job needs ssh, open an `ssh-window` from Claude first.
+Cron, other agents and CI do not go through the hook, so nothing asks and no ticket exists. `--prod` fails closed there (exit 3); dev and extra vaults work. If such a job needs ssh, open an `ssh-window` from Claude first.
 
 ### Exit codes
 
 | Code | Meaning |
 |---|---|
-| `1` | `op-agent ls` could not list any vault (token expired?) |
-| `2` | Usage error or missing token file |
+| `1` | `op-agent ls` could not list any vault (expired token, or only token files it skips) |
+| `2` | Usage error, or a missing or empty token file (`ls` skips empty ones) |
 | `3` | `--prod` without an approval ticket |
 | `4` | The ssh key could not be loaded |
 
@@ -200,10 +219,11 @@ flowchart TD
 - **Tools outside Bash** do not go through the ticket hook. Prod fails closed there.
 - **The references shown in the prompt** are read relative to the session directory. If the command does a `cd`, they may not match.
 
-**Dev**
+**Dev and extra vaults**
 
-- **Dev secrets never ask.** A transformed value (base64, etc.) of a dev secret could reach the conversation. Keep `claude-dev` limited to secrets you can afford to lose.
-- **`ssh` and `ssh-window` without `--prod` use the dev vault** with no approval.
+- **Their secrets never ask**, unless the command text contains `--prod` (`--production` counts): the hook takes it for a prod call. A transformed value (base64, etc.) of one of them could reach the conversation. Keep these vaults limited to secrets you can afford to lose.
+- **A vault per project separates the secrets, not the sessions.** Any Claude session can use any profile, and `op-agent ls` shows it the item and field names of every vault.
+- **`ssh` and `ssh-window` without `--prod` use the dev vault**, or the one `--profile` names, with no approval.
 
 **Masking and the token**
 

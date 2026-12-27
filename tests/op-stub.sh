@@ -11,15 +11,17 @@ if [[ ${OP_SERVICE_ACCOUNT_TOKEN:-} == stub-ok && $subcommand == read ]]; then
   fi
   exit 1
 fi
-if [[ ${OP_SERVICE_ACCOUNT_TOKEN:-} == stub-ok && $subcommand == item ]]; then
+if [[ ${OP_SERVICE_ACCOUNT_TOKEN:-} == stub-ok* && $subcommand == item ]]; then
   case ${2:-} in
-    list) echo '[{"id":"item1"}]'; exit 0 ;;
+    list) printf '%s %s\n' "$OP_SERVICE_ACCOUNT_TOKEN" "${4:-}" >> "$HOME/op-list.log"   # $4: the --vault name
+          echo '[{"id":"item1"}]'; exit 0 ;;
     get) cat >/dev/null
          echo '{"id":"item1","title":"Example Item","fields":[{"label":"credential","value":"s3cret-value"},{"label":"note","value":""}]}'
          exit 0 ;;
   esac
 fi
 if [[ $subcommand == run ]]; then
+  printf '%s\n' "${OP_SERVICE_ACCOUNT_TOKEN:-}" > "$HOME/op-run.log"
   shift
   while (( $# )); do
     if [[ $1 == -- && $# -gt 1 ]]; then

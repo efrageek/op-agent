@@ -4,7 +4,7 @@ Instructions for anyone, human or AI agent, changing this repository.
 
 ## What this is
 
-op-agent gives Claude Code 1Password Service Account secrets: dev runs freely, prod asks the person first. No dependencies, no build step, Linux only.
+op-agent gives Claude Code 1Password Service Account secrets: dev and extra vaults run freely, prod asks the person first. No dependencies, no build step, Linux only.
 
 | Path | Role |
 |---|---|
@@ -33,9 +33,9 @@ claude plugin test .       # hook tests
 
 **Wrapper** (`bin/op-agent`)
 
-- Nothing that picks where the token, ticket or cache live may come from the environment or the arguments. Home comes from passwd (`getent`), never `$HOME`. No override variables: a test greps for the two old names; don't add new ones.
+- Nothing that picks where the token, ticket or cache live may come from the environment or the arguments. Home comes from passwd (`getent`), never `$HOME`. `--profile <name>` only picks `<name>.token` inside the fixed folder, after `valid_profile` accepts the name (no paths, no other spelling of `prod`); `ls` applies the same check to file names. `--profile prod` is refused, so every prod call carries the `--prod` the hook looks for. No override variables: a test greps for the two old names; don't add new ones.
 - Keep `#!/bin/bash -p`, the pinned `PATH`, the `unset` of every `OP_*` variable, and call every tool by absolute path. The caller's `PATH` goes only to the command `run` executes.
-- Secrets enter a process, never stdout. No subcommand may print a value; `--no-masking` stays refused; the child of `run` never inherits the token. The token is a per-command prefix, never exported.
+- Secrets enter a process, never stdout. No subcommand may print a value; `--no-masking` stays refused; the child of `run` never inherits the token. The token is a per-command prefix, never exported. An empty token file exits 2 (`ls` skips it): `op` may take an empty token for none and use the person's own login.
 - `ls` uses the prod token with no ticket, so it prints names only. Values stay inside `jq`, which runs with `HOME=/nonexistent` (a caller's `~/.jq` can redefine the filter). Any tool that receives values gets the same care: no caller-controlled config or environment.
 - ssh keys go `op read` → pipe → `ssh-add -t`, never through an environment (`unset` does not scrub it) or a file, and every loaded key has a lifetime. Host and item are regex-checked, options before the host are refused, and `--` precedes the host. The README's `Match exec` example names a fixed host; never use `%n` there.
 - The prod ticket is claimed with an atomic `mv`, must be numeric, at most 120 s old, and is used once. Anything else exits 3. Every failure path fails closed.
@@ -85,5 +85,5 @@ The installed hook denies any tool call whose input contains the token or ticket
 ## Don't
 
 - Don't add dependencies, a build step, or a rewrite on the 1Password SDK: `op run` masking and the key pipe are the security properties.
-- Don't add path or vault configuration, new platforms, a broker/sandbox redesign, or contributor paperwork (CONTRIBUTING, issue templates, DCO) unless the owner asks. These are decided, not forgotten.
+- Don't add path or vault configuration (an extra vault is a token file plus `--profile`, nothing else), new platforms, a broker/sandbox redesign, or contributor paperwork (CONTRIBUTING, issue templates, DCO) unless the owner asks. These are decided, not forgotten.
 - Don't weaken a guard to make a test or a workflow pass.
