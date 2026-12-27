@@ -1,8 +1,8 @@
 #!/bin/bash -p
 # op-agent: `op run` with a 1Password Service Account token, for Claude sessions.
-# Usage: op-agent [--prod] run [op run flags] -- <command>
-#        op-agent [--prod] ssh [--key <item>] <host> [command]   ssh with the "private key" from the item named like <host>, or <item>
-#        op-agent --prod ssh-window [--key <item>] <host> [minutes]   plain `ssh <host>` works for up to 120 min
+# Usage: op-agent [--prod | --profile <name>] run [op run flags] -- <command>
+#        op-agent [--prod | --profile <name>] ssh [--key <item>] <host> [command]   ssh with the "private key" from the item named like <host>, or <item>
+#        op-agent [--prod | --profile <name>] ssh-window [--key <item>] <host> [minutes]   plain `ssh <host>` works for up to 120 min
 #        op-agent ssh-window --close    end every window now
 #        op-agent ls    what Claude can use, as ready op:// references (names only)
 # SSH reads try OpenSSH format first (SSH Key items, including keys generated in 1Password); if that read fails for any reason, read as stored (e.g. a custom "private key" field).
@@ -20,18 +20,28 @@ home=$(/usr/bin/getent passwd "$(/usr/bin/id -u)" | /usr/bin/cut -d: -f6) || hom
 # A Service Account token skips the desktop app, so plain op works under NoNewPrivs (no op-host).
 unset "${!OP_@}"
 window='' item='' host='' minutes='' args=() sep=0
+# Lowercase ASCII (hence LC_ALL=C), so no other spelling of prod skips the ticket check;
+# single hyphens, so no name contains the --prod the hook looks for.
+valid_profile() { local LC_ALL=C; [[ $1 =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; }
 
 if [[ ${1:-} == ls ]]; then
   # Names and labels only: values stay inside jq, so listing prod needs no approval.
   ok=0 bad=0
-  for p in dev prod; do
-    tf="$home/.config/op-agent/$p.token"
-    [[ -r $tf ]] || continue
-    tok="$(<"$tf")"   # not exported: each op call gets it as a prefix, so jq never sees it
+  for tf in "$home"/.config/op-agent/*.token; do
+    [[ -e $tf ]] || continue   # no token files: the glob stays as text
+    p=${tf##*/}; p=${p%.token}; tok=''
+    # tok is not exported: each op call gets it as a prefix, so jq never sees it
+    valid_profile "$p" && [[ -f $tf && -r $tf ]] && tok="$(<"$tf")"
+    [[ -n $tok ]] || { bad=1; echo "op-agent: skipping $p.token (invalid name, unreadable or empty)" >&2; continue; }
+    case $p in
+      dev) use='op-agent run' ;;
+      prod) use='op-agent --prod run' ;;
+      *) use="op-agent --profile $p run" ;;
+    esac
     # jq loads $HOME/.jq on start; a caller's HOME could redefine select and print the values.
     if OP_SERVICE_ACCOUNT_TOKEN=$tok /usr/bin/op item list --vault "claude-$p" --format json |
        OP_SERVICE_ACCOUNT_TOKEN=$tok /usr/bin/op item get - --format json |
-       HOME=/nonexistent /usr/bin/jq -r --arg v "claude-$p" --arg use "$([[ $p == prod ]] && echo 'op-agent --prod run' || echo 'op-agent run')" '
+       HOME=/nonexistent /usr/bin/jq -r --arg v "claude-$p" --arg use "$use" '
         .title as $t | (if ($t | test("^[A-Za-z0-9_.()-]([A-Za-z0-9 _.()-]*[A-Za-z0-9_.()-])?$")) then $t else .id end) as $item
         | .fields[]? | select((.value // "") != "" and ((.label == "valid from" or .label == "expires") | not))
         | "op://\($v)/\($item)/\(.label)\t\($use)\t\($t)"'; then
@@ -46,7 +56,14 @@ if [[ ${1:-} == ls ]]; then
 fi
 
 profile=dev
-[[ ${1:-} == --prod ]] && { profile=prod; shift; }
+if [[ ${1:-} == --prod ]]; then
+  profile=prod; shift
+elif [[ ${1:-} == --profile ]]; then
+  # prod is refused here, so every prod call carries the --prod the hook looks for.
+  valid_profile "${2:-}" && [[ $2 != prod ]] ||
+    { echo "op-agent: --profile needs a name: lowercase letters and digits, with single hyphens between them (for prod, use --prod)" >&2; exit 2; }
+  profile=$2; shift 2
+fi
 if [[ ${1:-} == ssh-window && ${2:-} == --close ]]; then
   for s in "$home"/.ssh/op-agent-*.sock; do
     [[ -S $s ]] && SSH_AUTH_SOCK=$s /usr/bin/ssh-add -D >/dev/null 2>&1 || :
@@ -60,14 +77,14 @@ if [[ ${1:-} == ssh-window ]]; then
   if [[ ${1:-} == --key ]]; then item=${2:-}; shift 2 || :; else item=${1:-}; fi
   host=${1:-} minutes=${2:-120}
   [[ $host =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ && $item =~ ^[A-Za-z0-9._()][A-Za-z0-9\ ._()-]*$ && $minutes =~ ^[0-9]{1,3}$ ]] && (( 10#$minutes >= 1 && 10#$minutes <= 120 )) ||
-    { echo "op-agent: usage: op-agent --prod ssh-window [--key <item>] <host> [minutes, 1-120]" >&2; exit 2; }
+    { echo "op-agent: usage: op-agent [--prod | --profile <name>] ssh-window [--key <item>] <host> [minutes, 1-120]" >&2; exit 2; }
   window=1
 elif [[ ${1:-} == ssh ]]; then
   shift
   # The key defaults to the item named like the host alias; --key picks another.
   if [[ ${1:-} == --key ]]; then item=${2:-}; shift 2 || :; else item=${1:-}; fi
   [[ ${1:-} =~ ^[A-Za-z0-9._][A-Za-z0-9._-]*$ && $item =~ ^[A-Za-z0-9._()][A-Za-z0-9\ ._()-]*$ ]] ||
-    { echo "op-agent: usage: op-agent [--prod] ssh [--key <item>] <host> [command]" >&2; exit 2; }
+    { echo "op-agent: usage: op-agent [--prod | --profile <name>] ssh [--key <item>] <host> [command]" >&2; exit 2; }
 else
   [[ ${1:-} == run ]] || { echo "op-agent: only 'run', 'ssh', 'ssh-window' and 'ls' are allowed (secrets go into the process, never to stdout)" >&2; exit 2; }
   for a in "$@"; do
@@ -96,7 +113,9 @@ if [[ $profile == prod ]]; then
 fi
 
 token_file="$home/.config/op-agent/$profile.token"
-[[ -r $token_file ]] || { echo "op-agent: missing $token_file (see README)" >&2; exit 2; }
+# A failed setup command leaves an empty file, and op may take an empty token for none and use the person's own login.
+[[ -f $token_file && -r $token_file && -n $(<"$token_file") ]] ||
+  { echo "op-agent: missing or empty $token_file (see README)" >&2; exit 2; }
 
 if [[ -n ${window:-} ]]; then
   # One agent per host at a fixed socket; ~/.ssh/config routes `ssh <host>` there while it holds a key.

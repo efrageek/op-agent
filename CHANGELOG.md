@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-27
+
+- Add `--profile <name>` to `run`, `ssh` and `ssh-window`: an extra vault, `claude-<name>`, with its own Service Account token in `<name>.token`. There is nothing else to configure. Only `prod` asks; an extra vault runs freely, like dev.
+- `ls` lists every vault that has a token file, each with the command that reads it, and says which token files it skips.
+- An empty token file is an error (exit 2). Before, `op` ran with an empty token.
+
 ## 0.2.2 - 2026-12-09
 
 - For `ssh` and `ssh-window`, try reading keys in OpenSSH format first; if that read fails, read as stored. SSH Key item fields (including keys generated in 1Password) use OpenSSH format; other fields (for example a custom `private key` field) use the stored format.

@@ -8,7 +8,7 @@ The known limits are listed in the README under "What it protects and what it do
 
 ## Supported versions
 
-Only the 0.2.x line gets fixes.
+Only the 0.3.x line gets fixes.
 
 ## Reporting a vulnerability
 
@@ -18,6 +18,6 @@ What counts:
 
 - Bypassing the prod approval from a tool call the hook sees.
 - Leaks of the token, the ticket, or their paths.
-- Argument injection through the wrapper (`run`, `ssh`, `ssh-window`, `ls`).
+- Argument injection through the wrapper (`run`, `ssh`, `ssh-window`, `ls`, `--profile`).
 
 What does not count: anything that needs a process running as the same user to read the token files, or to read or write the ticket directly (such a process can forge a ticket), and the other limits in the README.

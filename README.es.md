@@ -9,7 +9,7 @@
 
 [English](README.md)
 
-Secretos de Service Account de 1Password para Claude Code, sin la app de escritorio, así que sigue funcionando por Remote Control. Los secretos de dev corren sin preguntar. Los de prod te preguntan antes, y la pregunta te llega al celular por Remote Control.
+Secretos de Service Account de 1Password para Claude Code, sin la app de escritorio, así que sigue funcionando por Remote Control. Los secretos de dev corren sin preguntar. Los de prod te preguntan antes, y la pregunta te llega al celular por Remote Control. Otro proyecto puede tener su propia bóveda, que corre sin preguntar, como dev.
 
 [Cómo funciona](#cómo-funciona) · [Instalación](#instalación) · [Configuración](#configuración-una-vez) · [Uso](#uso) · [Límites](#qué-protege-y-qué-no)
 
@@ -18,7 +18,7 @@ Secretos de Service Account de 1Password para Claude Code, sin la app de escrito
 ```mermaid
 flowchart TD
   A[Llamada Bash de Claude] --> B[Hook del plugin]
-  B -->|dev| F[op-agent run]
+  B -->|dev o una bóveda adicional| F[op-agent run]
   B -->|prod| C{Te pregunta}
   C -->|rechazas| X[Denegado]
   C -->|apruebas| D[Ticket en ~/.cache/op-agent]
@@ -28,7 +28,7 @@ flowchart TD
   G --> H[Tu comando]
 ```
 
-El hook anula cualquier ticket sin usar cuando termina el comando.
+El hook anula cualquier ticket sin usar cuando termina el comando. Estas son las dos bóvedas incluidas; puedes [agregar más](#más-bóvedas).
 
 | | dev | prod |
 |---|---|---|
@@ -73,7 +73,7 @@ Una Service Account no puede usar tus bóvedas personales ni compartidas, así q
 
 Corre estos comandos tú, en tu propia terminal. Dentro de Claude Desktop (NoNewPrivs) el `op` normal no puede llegar a la app de escritorio: usa una terminal fuera de él, o [`scripts/op-host`](scripts/op-host).
 
-1. Bóvedas privadas. Los nombres son fijos: `claude-dev` y `claude-prod`.
+1. Bóvedas privadas. Los nombres son fijos: `claude-dev` y `claude-prod` (para otro proyecto, mira [Más bóvedas](#más-bóvedas)).
 
    ```bash
    op vault create claude-dev --account <tu-cuenta>.1password.com --allow-admins-to-manage false
@@ -92,8 +92,27 @@ Corre estos comandos tú, en tu propia terminal. Dentro de Claude Desktop (NoNew
 4. Dile a Claude cómo usarlo, en `~/.claude/CLAUDE.md`:
 
    ```markdown
-   - Secretos: `op-agent ls` para ver qué hay; luego `VAR='op://...' op-agent run -- <cmd>` (dev) o `op-agent --prod run -- <cmd>` (prod; me pregunta). Nunca leas ni imprimas valores.
+   - Secretos: `op-agent ls` para ver qué hay y con qué comando se lee; luego `VAR='op://...' op-agent run -- <cmd>` (dev), `op-agent --profile <nombre> run -- <cmd>` (una bóveda adicional) o `op-agent --prod run -- <cmd>` (prod; me pregunta). Nunca leas ni imprimas valores.
    ```
+
+### Más bóvedas
+
+Para mantener separado otro proyecto, dale su propia bóveda y su propia Service Account. Un solo nombre une las tres partes: la bóveda `claude-<nombre>`, el archivo `<nombre>.token` y la opción `--profile <nombre>`. El nombre lleva minúsculas (a-z) y dígitos, con guiones simples entre ellos, nunca dos seguidos.
+
+```bash
+op vault create claude-example --account <tu-cuenta>.1password.com --allow-admins-to-manage false
+(umask 077; op service-account create claude-agent-example --account <tu-cuenta>.1password.com --vault claude-example:read_items --expires-in 90d --raw > ~/.config/op-agent/example.token)
+```
+
+No hay nada más que registrar: `op-agent ls` muestra la bóveda nueva en cuanto tenga un ítem, y `run`, `ssh` y `ssh-window` la leen con `--profile`:
+
+```bash
+VAR='op://claude-example/Example API Key/credential' op-agent --profile example run -- npm test
+```
+
+- **Nunca pregunta.** Solo prod tiene aprobación, y solo con `--prod`. Cualquier otro perfil corre sin preguntar, como dev.
+- **Un comando, una bóveda.** Cada comando usa un solo token, y ese token solo lee su bóveda, así que no puedes mezclar referencias de dos.
+- **Puede estar en otra cuenta de 1Password.** Usa esa cuenta en los dos comandos.
 
 ## Uso
 
@@ -103,7 +122,7 @@ Para ver qué hay disponible, sin valores y con la referencia lista para copiar:
 op-agent ls
 ```
 
-`op-agent ls` también usa el token de prod, pero solo imprime nombres de ítems y de campos (los valores se quedan dentro de `jq`), así que no pregunta.
+`op-agent ls` usa todos los tokens que tengas, incluido el de prod, pero solo imprime nombres de ítems y de campos (los valores se quedan dentro de `jq`), así que no pregunta.
 
 Usa la referencia directamente en el comando:
 
@@ -122,7 +141,7 @@ op-agent --prod run --env-file .env.prod -- ./deploy.sh
 ### ssh
 
 ```bash
-op-agent [--prod] ssh [--key <ítem>] <host> [comando]
+op-agent [--prod | --profile <nombre>] ssh [--key <ítem>] <host> [comando]
 op-agent --prod ssh example-host 'echo ok'
 ```
 
@@ -159,14 +178,14 @@ flowchart LR
 
 ### Fuera de Claude Code
 
-Cron, otros agentes y CI no pasan por el hook, así que nada pregunta y no existe ticket. `--prod` falla cerrado ahí (exit 3); dev funciona. Si un trabajo así necesita ssh, abre antes una `ssh-window` desde Claude.
+Cron, otros agentes y CI no pasan por el hook, así que nada pregunta y no existe ticket. `--prod` falla cerrado ahí (exit 3); dev y las bóvedas adicionales funcionan. Si un trabajo así necesita ssh, abre antes una `ssh-window` desde Claude.
 
 ### Códigos de salida
 
 | Código | Significado |
 |---|---|
 | `1` | `op-agent ls` no pudo listar ninguna bóveda (¿token vencido?) |
-| `2` | Error de uso o falta el archivo de token |
+| `2` | Error de uso, o el archivo de token falta o está vacío |
 | `3` | `--prod` sin ticket de aprobación |
 | `4` | No se pudo cargar la llave ssh |
 
@@ -200,10 +219,11 @@ flowchart TD
 - **Las herramientas fuera de Bash** no pasan por el hook del ticket. Prod falla cerrado ahí.
 - **Las referencias que muestra la pregunta** se leen relativas a la carpeta de la sesión. Si el comando hace `cd`, puede que no coincidan.
 
-**Dev**
+**Dev y bóvedas adicionales**
 
-- **Los secretos de dev nunca preguntan.** Un valor transformado (base64, etc.) de un secreto de dev podría llegar a la conversación. Mantén `claude-dev` con secretos que puedas perder.
-- **`ssh` y `ssh-window` sin `--prod` usan la bóveda dev** sin aprobación.
+- **Sus secretos nunca preguntan**, salvo que el texto del comando contenga `--prod` (`--production` también cuenta): el hook lo toma por una llamada de prod. Un valor transformado (base64, etc.) de uno de ellos podría llegar a la conversación. Mantén estas bóvedas con secretos que puedas perder.
+- **Una bóveda por proyecto separa los secretos, no las sesiones.** Cualquier sesión de Claude puede usar cualquier perfil, y `op-agent ls` le muestra los nombres de ítems y campos de todas las bóvedas.
+- **`ssh` y `ssh-window` sin `--prod` usan la bóveda dev**, o la que indique `--profile`, sin aprobación.
 
 **El ocultamiento y el token**
 
