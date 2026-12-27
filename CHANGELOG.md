@@ -4,7 +4,7 @@
 
 - Add `--profile <name>` to `run`, `ssh` and `ssh-window`: an extra vault, `claude-<name>`, with its own Service Account token in `<name>.token`. There is nothing else to configure. Only `prod` asks; an extra vault runs freely, like dev.
 - `ls` lists every vault that has a token file, each with the command that reads it, and says which token files it skips.
-- An empty token file is an error (exit 2). Before, `op` ran with an empty token.
+- An empty token file is an error (exit 2) for `run`, `ssh` and `ssh-window`. Before, `op` ran with an empty token.
 
 ## 0.2.2 - 2026-12-09
 

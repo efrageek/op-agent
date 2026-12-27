@@ -28,7 +28,7 @@ if [[ ${1:-} == ls ]]; then
   # Names and labels only: values stay inside jq, so listing prod needs no approval.
   ok=0 bad=0
   for tf in "$home"/.config/op-agent/*.token; do
-    [[ -e $tf ]] || continue   # no token files: the glob stays as text
+    [[ -e $tf || -L $tf ]] || continue   # no token files: the glob stays as text
     p=${tf##*/}; p=${p%.token}; tok=''
     # tok is not exported: each op call gets it as a prefix, so jq never sees it
     valid_profile "$p" && [[ -f $tf && -r $tf ]] && tok="$(<"$tf")"

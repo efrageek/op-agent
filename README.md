@@ -184,8 +184,8 @@ Cron, other agents and CI do not go through the hook, so nothing asks and no tic
 
 | Code | Meaning |
 |---|---|
-| `1` | `op-agent ls` could not list any vault (token expired?) |
-| `2` | Usage error, or missing or empty token file |
+| `1` | `op-agent ls` could not list any vault (expired token, or only token files it skips) |
+| `2` | Usage error, or a missing or empty token file (`ls` skips empty ones) |
 | `3` | `--prod` without an approval ticket |
 | `4` | The ssh key could not be loaded |
 

@@ -184,8 +184,8 @@ Cron, otros agentes y CI no pasan por el hook, así que nada pregunta y no exist
 
 | Código | Significado |
 |---|---|
-| `1` | `op-agent ls` no pudo listar ninguna bóveda (¿token vencido?) |
-| `2` | Error de uso, o el archivo de token falta o está vacío |
+| `1` | `op-agent ls` no pudo listar ninguna bóveda (token vencido, o solo archivos de token que omite) |
+| `2` | Error de uso, o el archivo de token falta o está vacío (`ls` omite los vacíos) |
 | `3` | `--prod` sin ticket de aprobación |
 | `4` | No se pudo cargar la llave ssh |
 

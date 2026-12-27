@@ -79,12 +79,12 @@ for name in '' -example example- example--prod ../outside example.. 'example key
 done
 date +%s > "$ticket"; "$B" --profile prod run -- true 2>/dev/null
 check "profile prod is refused and leaves the ticket" "$? $([[ -e $ticket ]] && echo kept)" '2 kept'; rm -f "$ticket"
-echo > "$tokens/empty.token"; mkdir "$tokens/dir.token"
-for name in empty dir; do
-  "$B" --profile "$name" run -- true 2>/dev/null; check "$name token is refused" $? 2
+echo > "$tokens/empty.token"; mkdir "$tokens/dir.token"; mkfifo "$tokens/pipe.token"; ln -s nowhere "$tokens/link.token"
+for name in empty dir pipe link; do
+  timeout 5 "$B" --profile "$name" run -- true 2>/dev/null; check "$name token is refused" $? 2
 done
-out=$("$B" ls 2>&1 >/dev/null)
-for name in PROD 'example key' empty dir; do
+out=$(timeout 5 "$B" ls 2>&1 >/dev/null)
+for name in PROD 'example key' empty dir pipe link; do
   check "ls reports skipped $name.token" "$([[ $out == *"op-agent: skipping $name.token"* ]] && echo ok)" ok
 done
 rm -rf "$tokens"; mkdir "$tokens"
